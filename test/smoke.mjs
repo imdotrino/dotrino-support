@@ -198,18 +198,21 @@ results.shareInstagramIsButton = await page.evaluate(
   () => !!document.querySelector('#coin').shadowRoot.querySelector('.share-btn[data-share="instagram"]'),
 )
 
-// 10. la moneda rota: el .flipper tiene tamaño y la animación cc-flip aplicada
+// 10. la moneda gira: el .flipper tiene tamaño y cada cara su animación (sin 3D, ver index.js)
 results.flipperAnimates = await page.evaluate(() => {
-  const fl = document.querySelector('#coin').shadowRoot.querySelector('.flipper')
-  const cs = getComputedStyle(fl)
-  return fl.offsetWidth > 0 && fl.offsetHeight > 0 && cs.animationName === 'cc-flip'
+  const sr = document.querySelector('#coin').shadowRoot
+  const fl = sr.querySelector('.flipper')
+  const names = [...sr.querySelectorAll('.flipper .face')].map((f) => getComputedStyle(f).animationName).join(',')
+  return fl.offsetWidth > 0 && fl.offsetHeight > 0 && names === 'cc-face-a,cc-face-b'
 })
 
-// 11. reportar error: con repo, el flipper tiene 3 caras (cc-flip3) y una cara
+// 11. reportar error: con repo, el flipper tiene 3 caras (cc-face3-*) y una cara
 // de bug; el modal muestra el enlace directo a los issues del repo.
 results.bugFlipperThree = await page.evaluate(() => {
-  const fl = document.querySelector('#bug').shadowRoot.querySelector('.flipper')
-  return fl.classList.contains('three') && getComputedStyle(fl).animationName === 'cc-flip3'
+  const sr = document.querySelector('#bug').shadowRoot
+  const fl = sr.querySelector('.flipper')
+  const names = [...sr.querySelectorAll('.flipper .face')].map((f) => getComputedStyle(f).animationName).join(',')
+  return fl.classList.contains('three') && names === 'cc-face3-a,cc-face3-b,cc-face3-c'
 })
 results.bugFaceCount = await page.evaluate(
   () => document.querySelector('#bug').shadowRoot.querySelectorAll('.flipper .face').length,

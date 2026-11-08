@@ -159,7 +159,12 @@ const STYLE = `
   .trigger.ghost:hover { border-color: currentColor; }
 
   /* Moneda: elemento integrado (no flotante). La app la ubica arriba a la derecha.
-     Tarjeta 3D que rota mostrando dos caras: moneda (donar) e icono de compartir. */
+     Gira mostrando dos caras: moneda (donar) e icono de compartir.
+
+     El giro NO es 3D (rotateY + preserve-3d + backface-visibility): Firefox en Android lo
+     pinta mal, y en una moneda de 38 px girar sobre el eje vertical se ve igual que estrecharla
+     a lo ancho (la proyección de rotateY sin perspectiva es scaleX(cos θ)). Cada cara se
+     estrecha hasta desaparecer y la siguiente se ensancha: lo mismo en todos los navegadores. */
   .trigger.coin {
     display: block;
     padding: 0;
@@ -169,41 +174,53 @@ const STYLE = `
     background: transparent;
     border: none;
     line-height: 0;
-    perspective: 600px;
     transition: transform 0.2s ease;
   }
   .trigger.coin:hover { transform: translateY(-1px) scale(1.08); }
-  .trigger.coin:hover .flipper { animation-play-state: paused; }
+  .trigger.coin:hover .face { animation-play-state: paused; }
 
   .flipper {
     display: block;
     position: relative;
     width: 100%;
     height: 100%;
-    transform-style: preserve-3d;
-    animation: cc-flip 7.2s ease-in-out infinite;
   }
-  @keyframes cc-flip {
-    0%   { transform: rotateY(0deg); }
-    43%  { transform: rotateY(0deg); }
-    50%  { transform: rotateY(180deg); }
-    93%  { transform: rotateY(180deg); }
-    100% { transform: rotateY(360deg); }
+  /* Dos caras, ciclo de 7,2 s: moneda → compartir → moneda. Cada cambio dura un 7 % del
+     ciclo: la cara que se va se estrecha (ease-in) y la que llega se ensancha (ease-out). */
+  .face.a { animation: cc-face-a 7.2s infinite; }
+  .face.b { animation: cc-face-b 7.2s infinite; }
+  @keyframes cc-face-a {
+    0%, 43%     { transform: scaleX(1); animation-timing-function: ease-in; }
+    46.5%, 96.5% { transform: scaleX(0); animation-timing-function: ease-out; }
+    100%        { transform: scaleX(1); }
   }
-  /* Con cara de bug habilitada: 3 caras (moneda → compartir → bug) repartidas
-     a 120° en el mismo plano; la animación se detiene en cada una. */
-  .flipper.three { animation-name: cc-flip3; }
-  @keyframes cc-flip3 {
-    0%   { transform: rotateY(0deg); }
-    27%  { transform: rotateY(0deg); }
-    36%  { transform: rotateY(-120deg); }
-    60%  { transform: rotateY(-120deg); }
-    69%  { transform: rotateY(-240deg); }
-    93%  { transform: rotateY(-240deg); }
-    100% { transform: rotateY(-360deg); }
+  @keyframes cc-face-b {
+    0%, 46.5%   { transform: scaleX(0); animation-timing-function: ease-out; }
+    50%, 93%    { transform: scaleX(1); animation-timing-function: ease-in; }
+    96.5%, 100% { transform: scaleX(0); }
   }
+  /* Con cara de bug habilitada: tres caras (moneda → compartir → bug); se detiene en cada una. */
+  .flipper.three .face.a { animation-name: cc-face3-a; }
+  .flipper.three .face.b { animation-name: cc-face3-b; }
+  .flipper.three .face.c { animation: cc-face3-c 7.2s infinite; }
+  @keyframes cc-face3-a {
+    0%, 27%     { transform: scaleX(1); animation-timing-function: ease-in; }
+    31.5%, 96.5% { transform: scaleX(0); animation-timing-function: ease-out; }
+    100%        { transform: scaleX(1); }
+  }
+  @keyframes cc-face3-b {
+    0%, 31.5%   { transform: scaleX(0); animation-timing-function: ease-out; }
+    36%, 60%    { transform: scaleX(1); animation-timing-function: ease-in; }
+    64.5%, 100% { transform: scaleX(0); }
+  }
+  @keyframes cc-face3-c {
+    0%, 64.5%   { transform: scaleX(0); animation-timing-function: ease-out; }
+    69%, 93%    { transform: scaleX(1); animation-timing-function: ease-in; }
+    96.5%, 100% { transform: scaleX(0); }
+  }
+  /* Sin movimiento: solo la moneda. */
   @media (prefers-reduced-motion: reduce) {
-    .flipper { animation: none; }
+    .face { animation: none !important; }
   }
 
   .face {
@@ -213,10 +230,10 @@ const STYLE = `
     height: 100%;
     border-radius: 50%;
     overflow: hidden;
-    backface-visibility: hidden;
-    -webkit-backface-visibility: hidden;
     box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
   }
+  /* Las caras de icono nacen ocultas: sin animación (movimiento reducido) se ve la moneda. */
+  .face.b, .face.c { transform: scaleX(0); }
   .face.front img {
     width: 100%;
     height: 100%;
@@ -224,8 +241,7 @@ const STYLE = `
     object-fit: contain;
     pointer-events: none;
   }
-  /* Caras con icono (compartir / bug). El transform de rotación va inline
-     porque depende de si hay 2 o 3 caras. */
+  /* Caras con icono (compartir / bug). */
   .face.icon {
     background: var(--ds-accent, #3498db);
     display: flex;
@@ -756,19 +772,17 @@ class DotrinoSupport extends HTMLElement {
     // La burbuja solo acompaña a la moneda flotante (no al botón inline).
     const wantsBubble = hasTrigger && !inline && !this.hasAttribute('no-bubble')
 
-    // Caras del flipper: moneda (front) + compartir, y bug si está configurado.
-    // Con 3 caras se reparten a 120°; con 2, la cara de compartir va a 180°.
+    // Caras del flipper: moneda (a) + compartir (b), y bug (c) si está configurado.
     const iconFaces = bugHref
-      ? `<span class="face icon" style="transform: rotateY(120deg)">${SHARE_ICONS.share}</span>` +
-        `<span class="face icon" style="transform: rotateY(240deg)">${BUG_ICON}</span>`
-      : `<span class="face icon" style="transform: rotateY(180deg)">${SHARE_ICONS.share}</span>`
+      ? `<span class="face icon b">${SHARE_ICONS.share}</span><span class="face icon c">${BUG_ICON}</span>`
+      : `<span class="face icon b">${SHARE_ICONS.share}</span>`
     const flipperClass = bugHref ? 'flipper three' : 'flipper'
 
     const triggerHtml = !hasTrigger
       ? ''
       : inline
         ? `<button type="button" class="trigger ${variant}" part="trigger" title="${escapeAttr(hint)}" aria-label="${escapeAttr(hint)}">${escapeHtml(cta)}</button>`
-        : `<button type="button" class="trigger coin" part="trigger" aria-label="${escapeAttr(hint)}"><span class="${flipperClass}"><span class="face front"><img src="${escapeAttr(coinSrc)}" alt="" /></span>${iconFaces}</span></button>`
+        : `<button type="button" class="trigger coin" part="trigger" aria-label="${escapeAttr(hint)}"><span class="${flipperClass}"><span class="face front a"><img src="${escapeAttr(coinSrc)}" alt="" /></span>${iconFaces}</span></button>`
 
     const bubbleHtml = wantsBubble
       ? `<div class="bubble" part="bubble" role="status">${escapeHtml(hint)}</div>`
